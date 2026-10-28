@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Seña a Seña</title>
+  <meta name="theme-color" content="#2F5BFF">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand" id="brand">Seña a Seña</span>
+    <div class="chips" hidden>
+      <span class="chip streak" id="streakChip"></span>
+      <span class="chip" id="xpChip"></span>
+    </div>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <nav class="tabs" aria-label="Secciones" hidden>
+    <button data-tab="camino">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="5.5" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.3 16.6l5.4-3.2M14.8 10.4L10.2 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="1.5 2.5"/></svg>
+      <span>Camino</span>
+    </button>
+    <button data-tab="hoy">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c.6 3.2-1.6 4.9-3 6.8C7.6 11.1 7 12.6 7 14.3A5 5 0 0 0 17 14.4c0-2.3-1-3.7-1.9-4.9-.3 1.3-1 2.2-2 2.6.4-3.4-.2-6.6-1.1-9.6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      <span>Hoy</span>
+    </button>
+    <button data-tab="amigos">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.5a6.5 6.5 0 0 1 3.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>Amigos</span>
+      <span class="dot" id="inboxDot" hidden></span>
+    </button>
+    <button data-tab="perfil">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21a8 8 0 0 1 16 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>Perfil</span>
+    </button>
+  </nav>
+
+  <section id="lesson" class="lesson" role="dialog" aria-modal="true" aria-label="Lección" hidden></section>
+  <div id="sheet" class="sheet" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
