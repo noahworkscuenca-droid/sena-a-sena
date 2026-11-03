@@ -414,7 +414,22 @@ function travel(F, slot) {
 
 const twoHands = (F) => F.filter((f) => f.R && f.L).length / Math.max(1, F.length);
 
+// Quita del inicio y del final los fotogramas sin manos activas (la mano subiendo
+// desde el reposo o bajando al terminar), para que solo cuente la seña en sí.
+export function trimIdle(seq) {
+  const F = sequenceFeatures(seq);
+  const on = (f) => f.R || f.L;
+  let i = 0;
+  let j = F.length - 1;
+  while (i < j && !on(F[i])) i++;
+  while (j > i && !on(F[j])) j--;
+  if (j - i + 1 < 6 || (i === 0 && j === F.length - 1)) return seq;
+  const n = seq.frames.length;
+  return { ...seq, dur: Math.round(((seq.dur || 2000) * (j - i + 1)) / n), frames: seq.frames.slice(i, j + 1) };
+}
+
 export function compareSequences(ref, attempt, { scale = 0.55, pass = 70 } = {}) {
+  ref = trimIdle(ref);
   const A = sequenceFeatures(ref);
   const B = sequenceFeatures(attempt);
   const parts = dtw(A, B);
@@ -611,6 +626,7 @@ export function mirrorSequence(seq) {
 // Estados: "idle" (no ve manos), "warming" (empezando), "wrong" (así no), "right" (correcta).
 export class LiveMatcher {
   constructor(ref, { threshold = 70, scale = 0.55, aspect = 4 / 3 } = {}) {
+    ref = trimIdle(ref);
     this.refs = [ref, mirrorSequence(ref)];
     this.threshold = threshold;
     this.scale = scale;
