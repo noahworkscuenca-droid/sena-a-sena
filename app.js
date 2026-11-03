@@ -704,7 +704,8 @@ function renderLiveStep(step, p, ref) {
   $(".hint").addEventListener("toggle", (e) => e.target.open && mountViewer(p, "hint"), { once: true });
   $("#lFoot").innerHTML = `<div class="live-bar"><span class="live-meter"><i id="liveFill"></i></span><span id="liveScore" class="live-score"></span></div>
     <div id="selfCheck" hidden></div>
-    <button class="ghost wide-skip" data-action="skip-step">Saltar por ahora</button>`;
+    <div class="row wrap"><button class="ghost wide-skip" data-action="skip-step">Saltar por ahora</button>
+    <button class="link-btn" data-action="diag">Guardar diagnóstico</button></div>`;
   $("#lStage").classList.add("live");
   setLiveState("idle");
   say(p.text);
@@ -720,7 +721,17 @@ function startLive() {
     scale: CONFIG.SCORE_SCALE,
     aspect: v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 4 / 3,
   });
-  tracker.onFrame = (f) => L?.matcher?.push(f);
+  // Diagnóstico: guarda solo los puntos de manos y hombros (nunca la imagen) para
+  // poder reproducir el intento y ajustar la corrección.
+  L.diag = { v: 1, sign: L.steps[L.i].id, aspect: Number((v.videoWidth / v.videoHeight || 4 / 3).toFixed(4)), cfg: { MATCH_SCORE: CONFIG.MATCH_SCORE, SCORE_SCALE: CONFIG.SCORE_SCALE }, ua: navigator.userAgent, frames: [], ticks: [] };
+  L.best = 0;
+  tracker.onFrame = (f) => {
+    if (!L?.matcher) return;
+    L.matcher.push(f);
+    const d = L.diag.frames;
+    d.push(f);
+    if (d.length > 1200) d.shift(); // últimos ~40 s
+  };
   L.lastHintAt = 0;
   L.tryingMs = 0;
   L.lastSeq = null;
@@ -768,6 +779,15 @@ function liveTick() {
   const r = L.matcher.evaluate();
   setLiveState(r.state, r);
   if (r.seq) L.lastSeq = r.seq;
+  if (r.score != null) L.best = Math.max(L.best || 0, r.score);
+  L.diag?.ticks.push([Math.round(performance.now()), r.state, r.score ?? null]);
+  const sc = $("#liveScore");
+  if (sc && r.score != null) sc.textContent = `Parecido ${r.score}% · tu mejor ${L.best}%`;
+  // Sin hombros el lugar de la mano no se puede medir y el parecido baja mucho.
+  const recent = L.diag?.frames.slice(-30) || [];
+  if (r.state === "wrong" && recent.length >= 20 && recent.filter((f) => f.b).length < recent.length * 0.4) {
+    $("#camStatus").textContent = "Alejate un poco: necesito ver tus hombros";
+  }
   if (r.state === "wrong" || r.state === "warming") L.tryingMs += 250;
   const box = $("#selfCheck");
   if (box && box.hidden && L.tryingMs >= SELF_CHECK_AFTER_MS) {
@@ -1117,6 +1137,26 @@ document.addEventListener("click", async (e) => {
       case "send-to":
         await sendLastTo(L.to, L.toName);
         break;
+      case "diag": {
+        if (!L?.diag?.frames.length) {
+          toast("Primero hacé la seña frente a la cámara.");
+          break;
+        }
+        const blob = new Blob([JSON.stringify(L.diag)], { type: "application/json" });
+        const name = `diagnostico-${L.diag.sign}.json`;
+        const file = new File([blob], name, { type: "application/json" });
+        if (navigator.canShare?.({ files: [file] })) {
+          await navigator.share({ files: [file], title: name }).catch(() => {});
+        } else {
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(blob);
+          link.download = name;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+        }
+        toast("Diagnóstico guardado");
+        break;
+      }
       case "send-live-anyway":
         if (L?.lastSeq) {
           L.last = L.lastSeq;

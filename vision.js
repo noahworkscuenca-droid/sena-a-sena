@@ -625,7 +625,8 @@ export function mirrorSequence(seq) {
 // Mira continuamente los últimos segundos de cámara y los compara con la seña oficial.
 // Estados: "idle" (no ve manos), "warming" (empezando), "wrong" (así no), "right" (correcta).
 export class LiveMatcher {
-  constructor(ref, { threshold = 70, scale = 0.55, aspect = 4 / 3 } = {}) {
+  constructor(ref, { threshold = 70, scale = 0.55, aspect = 4 / 3, need = 1 } = {}) {
+    this.need = need;
     this.refs = [ref, mirrorSequence(ref)];
     this.threshold = threshold;
     this.scale = scale;
@@ -664,6 +665,6 @@ export class LiveMatcher {
       if (!best || r.score > best.score) best = r;
     }
     this.hits = best.score >= this.threshold ? this.hits + 1 : 0;
-    return { state: this.hits >= 2 ? "right" : "wrong", score: best.score, hint: best.hint, seq };
+    return { state: this.hits >= this.need ? "right" : "wrong", score: best.score, hint: best.hint, seq };
   }
 }
