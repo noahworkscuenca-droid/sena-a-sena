@@ -12,7 +12,12 @@ En la lección, mirás el video oficial (con botón para verlo más lento o como
 
 ### Ajustar qué tan estricta es
 
-En `config.js`: `MATCH_SCORE` (parecido mínimo para el verde, 70 por defecto) y `SCORE_SCALE` (más alto, más permisiva). Con tus primeras pruebas reales seguramente haya que moverlos un poco.
+La corrección se pone en verde de dos formas:
+
+1. **Parecido alto:** el parecido con la seña oficial supera `MATCH_SCORE` (50) en `config.js`.
+2. **Ranking:** de las 60 señas de la app, tu movimiento se parece más a la que estás practicando, con ventaja sobre la segunda. Con otra persona y otra cámara el parecido baja para todas las señas por igual, así que esto funciona aunque el porcentaje sea bajo.
+
+`SCORE_SCALE` (más alto, más permisiva) ajusta los porcentajes. En la práctica con cámara, "Guardar diagnóstico" descarga los puntos de manos y hombros del intento (nunca imagen) para revisar por qué no se puso verde.
 
 ### Cambios respecto al diccionario
 

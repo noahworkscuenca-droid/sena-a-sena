@@ -299,12 +299,14 @@ function handFeat(a, aspect, body) {
 // la persona casi nunca. Si se contara, ninguna seña de una mano llegaría al verde.
 const REST_LOC_Y = 1.15; // muñeca más de 1,15 anchos de hombro por debajo de los hombros
 const REST_IMG_Y = 0.9; // o pegada al borde de abajo de la imagen
-function activeHand(a, feat) {
-  return a && feat && a[1] < REST_IMG_Y && feat.loc[1] < REST_LOC_Y ? feat : null;
+function activeHand(a, feat, useLoc = true) {
+  return a && feat && a[1] < REST_IMG_Y && (!useLoc || feat.loc[1] < REST_LOC_Y) ? feat : null;
 }
 
-export function sequenceFeatures(seq, { ignoreRest = true } = {}) {
-  const pick = ignoreRest ? activeHand : (a, feat) => feat;
+// restLoc: usar también la altura respecto a los hombros (solo para la seña oficial,
+// donde el encuadre es conocido; en la cámara de cada persona varía demasiado).
+export function sequenceFeatures(seq, { ignoreRest = true, restLoc = true } = {}) {
+  const pick = ignoreRest ? (a, feat) => activeHand(a, feat, restLoc) : (a, feat) => feat;
   const bodies = seq.frames.map((f) => bodyRef(f.b, seq.aspect));
   let last = bodies.find(Boolean) || null;
   return seq.frames.map((f, i) => {
@@ -332,15 +334,24 @@ function handDiff(x, y) {
 }
 const onlyHand = (f) => (f.R && !f.L ? f.R : f.L && !f.R ? f.L : null);
 
+const W_EXTRA = 0.5; // una mano de más (la otra en reposo a la vista) casi no resta
+
+// a: fotograma de la seña oficial. b: fotograma del intento.
 function pairCost(a, b) {
-  // Una sola mano en cada lado: se comparan entre sí aunque MediaPipe las haya
-  // etiquetado distinto (pasa seguido cuando la mano gira).
+  // Una sola mano en la seña oficial: se compara con la mano del intento que más se
+  // parezca, aunque MediaPipe la haya etiquetado distinto o se vea también la otra.
   const ha = onlyHand(a);
-  const hb = onlyHand(b);
-  if (ha && hb) {
-    const { shape, loc } = handDiff(ha, hb);
-    const swap = (a.R ? 1 : 0) !== (b.R ? 1 : 0) ? 0.1 : 0;
-    return { shape, loc, pres: 0, d: shape * W_SHAPE + loc * W_LOC + swap };
+  if (ha && (b.R || b.L)) {
+    let best = null;
+    for (const s of ["R", "L"]) {
+      if (!b[s]) continue;
+      const c = handDiff(ha, b[s]);
+      const sameSlot = a[s] === ha;
+      const d = c.shape * W_SHAPE + c.loc * W_LOC + (sameSlot ? 0 : 0.1);
+      if (!best || d < best.d) best = { ...c, d };
+    }
+    const extra = b.R && b.L ? W_EXTRA : 0;
+    return { shape: best.shape, loc: best.loc, pres: extra ? 0.25 : 0, d: best.d + extra };
   }
   let shape = 0;
   let loc = 0;
@@ -349,8 +360,12 @@ function pairCost(a, b) {
     const x = a[s];
     const y = b[s];
     if (!x && !y) continue;
-    if (!x || !y) {
-      pres += 1;
+    if (!x) {
+      pres += W_EXTRA; // el intento tiene una mano que la seña oficial no usa en ese momento
+      continue;
+    }
+    if (!y) {
+      pres += 1; // falta una mano que la seña necesita
       continue;
     }
     const c = handDiff(x, y);
@@ -422,7 +437,7 @@ function pairFeatures(ref, attempt) {
   const ignoreRest = handsRatio(A) >= 0.4;
   return {
     A: ignoreRest ? A : sequenceFeatures(ref, { ignoreRest }),
-    B: sequenceFeatures(attempt, { ignoreRest }),
+    B: sequenceFeatures(attempt, { ignoreRest, restLoc: false }),
   };
 }
 const twoHands = (F) => F.filter((f) => f.R && f.L).length / Math.max(1, F.length);
@@ -588,17 +603,38 @@ function dtwSub(A, B) {
   return { d: sum.d / steps, shape: sum.shape / steps, loc: sum.loc / steps, pres: sum.pres / steps, from: jStart - 1, to: bj - 1 };
 }
 
-export function compareLive(ref, attempt, { scale = 0.55 } = {}) {
-  const { A, B } = pairFeatures(ref, attempt);
-  const parts = dtwSub(A, B);
-  const tr = travel(A);
+// Rasgos de cada seña oficial, calculados una sola vez.
+const REF_CACHE = new WeakMap();
+function refFeat(ref) {
+  let c = REF_CACHE.get(ref);
+  if (!c) {
+    const A0 = sequenceFeatures(ref);
+    const ignoreRest = handsRatio(A0) >= 0.4;
+    const A = ignoreRest ? A0 : sequenceFeatures(ref, { ignoreRest });
+    c = { A, ignoreRest, tr: travel(A) };
+    REF_CACHE.set(ref, c);
+  }
+  return c;
+}
+
+function scoreFeat(rc, B, scale) {
+  const parts = dtwSub(rc.A, B);
   const seg = B.slice(parts.from, parts.to + 1);
   const ta = travel(seg);
-  parts.move = Math.abs(ta - tr) / Math.max(0.5, tr, ta);
+  parts.move = Math.abs(ta - rc.tr) / Math.max(0.5, rc.tr, ta);
   parts.total = parts.d + W_MOVE * parts.move;
   let score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-parts.total / scale))));
   // Comparar "nada" con "nada" daría parecido alto: si no hay manos haciendo la seña, no cuenta.
   if (handsRatio(seg) < 0.5) score = 0;
+  return { score, parts, ta };
+}
+
+export function compareLive(ref, attempt, { scale = 0.55 } = {}) {
+  const rc = refFeat(ref);
+  const B = sequenceFeatures(attempt, { ignoreRest: rc.ignoreRest, restLoc: false });
+  const { score, parts, ta } = scoreFeat(rc, B, scale);
+  const A = rc.A;
+  const tr = rc.tr;
   let hint;
   if (parts.pres > 0.35 && twoHands(A) > 0.5 && twoHands(B) <= 0.5) hint = "Esta seña se hace con las dos manos.";
   else if (parts.pres > 0.35 && twoHands(A) <= 0.5 && twoHands(B) > 0.5) hint = "Esta seña se hace con una sola mano.";
@@ -607,6 +643,34 @@ export function compareLive(ref, attempt, { scale = 0.55 } = {}) {
   else if (parts.shape / 0.35 >= parts.loc / 0.5) hint = "Fijate en la forma de la mano.";
   else hint = "Fijate en dónde colocás la mano.";
   return { score, hint, parts };
+}
+
+// Toma n fotogramas repartidos de forma pareja (para comparar rápido contra muchas señas).
+export function downsample(seq, n) {
+  const F = seq.frames;
+  if (F.length <= n) return seq;
+  const frames = [];
+  for (let i = 0; i < n; i++) frames.push(F[Math.round((i * (F.length - 1)) / (n - 1))]);
+  return { ...seq, frames };
+}
+
+// ¿Contra cuántas señas de la app gana la que se está practicando?
+// Con otra persona y otra cámara el parecido baja para todas las señas por igual,
+// así que el puesto en el ranking es más confiable que un porcentaje fijo.
+export function rankAgainst(targetVariants, othersVariants, seq, { scale = 0.55 } = {}) {
+  const small = downsample(seq, 30);
+  const B = { true: null, false: null };
+  const feat = (ig) => (B[ig] ??= sequenceFeatures(small, { ignoreRest: ig, restLoc: false }));
+  const score = (variants) => Math.max(...variants.map((v) => { const rc = refFeat(v); return scoreFeat(rc, feat(rc.ignoreRest), scale).score; }));
+  const target = score(targetVariants);
+  let beaten = 0;
+  let runnerUp = 0;
+  for (const vs of othersVariants) {
+    const s = score(vs);
+    runnerUp = Math.max(runnerUp, s);
+    if (s >= target) beaten++;
+  }
+  return { target, runnerUp, rank: beaten + 1 };
 }
 
 // ---------- Corrección en vivo ----------
@@ -625,9 +689,15 @@ export function mirrorSequence(seq) {
 // Mira continuamente los últimos segundos de cámara y los compara con la seña oficial.
 // Estados: "idle" (no ve manos), "warming" (empezando), "wrong" (así no), "right" (correcta).
 export class LiveMatcher {
-  constructor(ref, { threshold = 70, scale = 0.55, aspect = 4 / 3, need = 1 } = {}) {
+  constructor(ref, { threshold = 70, scale = 0.55, aspect = 4 / 3, need = 1, floor = 25, margin = 3 } = {}) {
     this.need = need;
+    this.floor = floor;
+    this.margin = margin;
     this.refs = [ref, mirrorSequence(ref)];
+    this.refsSmall = this.refs.map((r) => downsample(r, 20));
+    this.others = [];
+    this.rankHits = 0;
+    this.lastRankAt = -1e9;
     this.threshold = threshold;
     this.scale = scale;
     this.aspect = aspect;
@@ -637,6 +707,10 @@ export class LiveMatcher {
     this.buffer = [];
     this.handsSince = null;
     this.hits = 0;
+  }
+  // Las demás señas de la app, para comparar el puesto en el ranking.
+  setOthers(list) {
+    this.others = list.map((o) => [downsample(o, 20), downsample(mirrorSequence(o), 20)]);
   }
   push(f) {
     this.buffer.push(f);
@@ -650,12 +724,14 @@ export class LiveMatcher {
     const last = this.buffer[this.buffer.length - 1];
     if (!last) return { state: "idle" };
     const frames = this.buffer.filter((f) => f.t >= last.t - this.window);
-    const withHands = frames.filter((f) => f.h.R || f.h.L).length;
-    if (this.handsSince == null || withHands < frames.length * 0.5) {
+    // Tiempo con manos dentro de la ventana. Se sigue evaluando aunque la persona ya
+    // haya bajado las manos: la seña que acaba de hacer todavía está en la ventana.
+    let handMs = 0;
+    for (let i = 1; i < frames.length; i++) if (frames[i].h.R || frames[i].h.L) handMs += frames[i].t - frames[i - 1].t;
+    if (handMs < this.refDur * 0.6) {
       this.hits = 0;
-      return { state: "idle" };
+      return { state: this.handsSince != null ? "warming" : "idle" };
     }
-    if (last.t - this.handsSince < this.refDur * 0.9) return { state: "warming" };
     const n = Math.max(this.refN, Math.round((this.refN * (last.t - frames[0].t)) / this.refDur));
     const seq = prepareSequence({ aspect: this.aspect, frames }, Math.min(80, n));
     if (!seq) return { state: "idle" };
@@ -665,6 +741,16 @@ export class LiveMatcher {
       if (!best || r.score > best.score) best = r;
     }
     this.hits = best.score >= this.threshold ? this.hits + 1 : 0;
-    return { state: this.hits >= this.need ? "right" : "wrong", score: best.score, hint: best.hint, seq };
+    let rank = null;
+    if (this.hits < this.need && this.others.length && best.score >= this.floor && last.t - this.lastRankAt >= 400) {
+      this.lastRankAt = last.t;
+      rank = rankAgainst(this.refsSmall, this.others, seq, { scale: this.scale });
+      const lead = rank.target - rank.runnerUp;
+      const wins = rank.rank === 1 && lead >= this.margin && rank.target >= this.floor;
+      // Ventaja clara sobre la segunda seña: alcanza con una vez. Ventaja chica: dos veces seguidas.
+      this.rankHits = wins ? this.rankHits + (lead >= 2 * this.margin ? 2 : 1) : 0;
+    } else if (best.score < this.floor) this.rankHits = 0;
+    const right = this.hits >= this.need || this.rankHits >= 2;
+    return { state: right ? "right" : "wrong", score: best.score, hint: best.hint, seq, rank };
   }
 }

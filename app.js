@@ -108,6 +108,14 @@ async function getAnim(id) {
   return state.anims[id] || null;
 }
 
+// Todas las señas, para que la corrección compare contra las demás (ranking).
+let allAnimsPromise = null;
+function loadAllAnims() {
+  if (!state.animIds.size) return Promise.resolve(state.anims);
+  allAnimsPromise ??= Promise.all([...state.animIds].map((id) => getAnim(id))).then(() => state.anims);
+  return allAnimsPromise;
+}
+
 // Visor de la seña dentro de la app: animación si existe, si no el video oficial.
 function viewerHTML(p, key) {
   const vurl = videoUrl(p);
@@ -725,6 +733,11 @@ function startLive() {
   // poder reproducir el intento y ajustar la corrección.
   L.diag = { v: 1, sign: L.steps[L.i].id, aspect: Number((v.videoWidth / v.videoHeight || 4 / 3).toFixed(4)), cfg: { MATCH_SCORE: CONFIG.MATCH_SCORE, SCORE_SCALE: CONFIG.SCORE_SCALE }, ua: navigator.userAgent, frames: [], ticks: [] };
   L.best = 0;
+  const targetId = L.steps[L.i].id;
+  const matcher = L.matcher;
+  loadAllAnims().then((anims) => {
+    if (L?.matcher === matcher) matcher.setOthers(Object.entries(anims).filter(([id, s]) => id !== targetId && s).map(([, s]) => s));
+  });
   tracker.onFrame = (f) => {
     if (!L?.matcher) return;
     L.matcher.push(f);
@@ -780,7 +793,7 @@ function liveTick() {
   setLiveState(r.state, r);
   if (r.seq) L.lastSeq = r.seq;
   if (r.score != null) L.best = Math.max(L.best || 0, r.score);
-  L.diag?.ticks.push([Math.round(performance.now()), r.state, r.score ?? null]);
+  L.diag?.ticks.push([Math.round(performance.now()), r.state, r.score ?? null, r.rank ? [r.rank.rank, r.rank.target, r.rank.runnerUp] : null]);
   const sc = $("#liveScore");
   if (sc && r.score != null) sc.textContent = `Parecido ${r.score}% · tu mejor ${L.best}%`;
   // Sin hombros el lugar de la mano no se puede medir y el parecido baja mucho.
@@ -799,6 +812,12 @@ function liveTick() {
   if (r.state === "right") liveSuccess(r);
 }
 
+function matchText(r) {
+  return r.score >= CONFIG.MATCH_SCORE
+    ? `${r.score}% de parecido con la seña oficial.`
+    : "De todas las señas de la app, la tuya se parece más a esta.";
+}
+
 async function liveSuccess(r) {
   clearInterval(L.liveTimer);
   L.liveTimer = null;
@@ -809,7 +828,7 @@ async function liveSuccess(r) {
   const el = $("#lResult");
   el.hidden = false;
   if (greet) {
-    el.innerHTML = `<p class="res-title ok-text">¡Así es! ${r.score}% de parecido</p>
+    el.innerHTML = `<p class="res-title ok-text">¡Así es!</p><p>${esc(matchText(r))}</p>
       <div class="row wrap"><button class="primary" data-action="send-to">Enviar a ${esc(L.toName)}</button></div>`;
     $("#lFoot").innerHTML = "";
     return;
@@ -827,7 +846,7 @@ async function liveSuccess(r) {
   } catch (e) {
     toast(e.message);
   }
-  el.innerHTML = `<p class="res-title ok-text">¡Así es! +${xp} XP</p><p>${r.score}% de parecido con la seña oficial.</p>
+  el.innerHTML = `<p class="res-title ok-text">¡Así es! +${xp} XP</p><p>${esc(matchText(r))}</p>
     <button class="ghost" data-action="send-attempt">Mandársela a un amigo</button>`;
   $("#lFoot").innerHTML = `<button class="primary big ok-btn" data-action="next-step">Continuar</button>`;
   el.scrollIntoView({ block: "nearest", behavior: "smooth" });
