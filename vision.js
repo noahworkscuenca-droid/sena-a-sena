@@ -294,6 +294,15 @@ function handFeat(a, aspect, body) {
   return { shape, loc };
 }
 
+// Una mano abajo del todo (en reposo o saliendo del cuadro) no forma parte de la seña.
+// En los videos oficiales la mano que no se usa queda visible abajo; en la cámara de
+// la persona casi nunca. Si se contara, ninguna seña de una mano llegaría al verde.
+const REST_LOC_Y = 1.15; // muñeca más de 1,15 anchos de hombro por debajo de los hombros
+const REST_IMG_Y = 0.9; // o pegada al borde de abajo de la imagen
+function activeHand(a, feat) {
+  return a && feat && a[1] < REST_IMG_Y && feat.loc[1] < REST_LOC_Y ? feat : null;
+}
+
 export function sequenceFeatures(seq) {
   const bodies = seq.frames.map((f) => bodyRef(f.b, seq.aspect));
   let last = bodies.find(Boolean) || null;
@@ -301,8 +310,8 @@ export function sequenceFeatures(seq) {
     if (bodies[i]) last = bodies[i];
     const body = bodies[i] || last;
     return {
-      R: f.h.R ? handFeat(f.h.R, seq.aspect, body) : null,
-      L: f.h.L ? handFeat(f.h.L, seq.aspect, body) : null,
+      R: f.h.R ? activeHand(f.h.R, handFeat(f.h.R, seq.aspect, body)) : null,
+      L: f.h.L ? activeHand(f.h.L, handFeat(f.h.L, seq.aspect, body)) : null,
     };
   });
 }
@@ -312,7 +321,26 @@ const W_LOC = 0.6;
 const W_PRES = 1.0;
 const W_MOVE = 0.6;
 
+function handDiff(x, y) {
+  let ss = 0;
+  for (let i = 0; i < 40; i++) {
+    const d = x.shape[i] - y.shape[i];
+    ss += d * d;
+  }
+  return { shape: Math.sqrt(ss / 40), loc: Math.hypot(x.loc[0] - y.loc[0], x.loc[1] - y.loc[1]) };
+}
+const onlyHand = (f) => (f.R && !f.L ? f.R : f.L && !f.R ? f.L : null);
+
 function pairCost(a, b) {
+  // Una sola mano en cada lado: se comparan entre sí aunque MediaPipe las haya
+  // etiquetado distinto (pasa seguido cuando la mano gira).
+  const ha = onlyHand(a);
+  const hb = onlyHand(b);
+  if (ha && hb) {
+    const { shape, loc } = handDiff(ha, hb);
+    const swap = (a.R ? 1 : 0) !== (b.R ? 1 : 0) ? 0.1 : 0;
+    return { shape, loc, pres: 0, d: shape * W_SHAPE + loc * W_LOC + swap };
+  }
   let shape = 0;
   let loc = 0;
   let pres = 0;
@@ -324,13 +352,9 @@ function pairCost(a, b) {
       pres += 1;
       continue;
     }
-    let ss = 0;
-    for (let i = 0; i < 40; i++) {
-      const d = x.shape[i] - y.shape[i];
-      ss += d * d;
-    }
-    shape += Math.sqrt(ss / 40);
-    loc += Math.hypot(x.loc[0] - y.loc[0], x.loc[1] - y.loc[1]);
+    const c = handDiff(x, y);
+    shape += c.shape;
+    loc += c.loc;
   }
   return { shape, loc, pres, d: shape * W_SHAPE + loc * W_LOC + pres * W_PRES };
 }
@@ -376,6 +400,7 @@ function dtw(A, B) {
 
 // Recorrido de la muñeca (suavizado para que el temblor de la detección no cuente como movimiento).
 function travel(F, slot) {
+  if (!slot) return Math.max(travel(F, "R"), travel(F, "L"));
   const pts = F.map((f) => f[slot]?.loc).filter(Boolean);
   const smooth = pts.map((_, i) => {
     const w = pts.slice(Math.max(0, i - 2), i + 3);
@@ -395,8 +420,8 @@ export function compareSequences(ref, attempt, { scale = 0.55, pass = 70 } = {})
   const parts = dtw(A, B);
   // DTW alinea bien la forma y el lugar, pero puede "perdonar" una seña quieta
   // cuando la referencia se mueve. Por eso se suma la diferencia de recorrido.
-  const tr = travel(A, "R");
-  const ta = travel(B, "R");
+  const tr = travel(A);
+  const ta = travel(B);
   parts.move = Math.abs(ta - tr) / Math.max(0.5, tr, ta);
   parts.total = parts.d + W_MOVE * parts.move;
   const score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-parts.total / scale))));
@@ -482,7 +507,7 @@ export function attemptQuality(raw, seq) {
   const edge = (a) => a && (a[0] < 0.03 || a[0] > 0.97 || a[1] > 0.97 || a[1] < 0.03);
   const edgeRatio = withHands.filter((f) => edge(f.h.R) || edge(f.h.L)).length / Math.max(1, withHands.length);
   const twoHands = seq ? seq.frames.filter((f) => f.h.R && f.h.L).length / seq.frames.length > 0.5 : false;
-  const move = seq ? travel(sequenceFeatures(seq), "R") : 0;
+  const move = seq ? travel(sequenceFeatures(seq)) : 0;
 
   const tips = [];
   if (handsRatio < 0.6) tips.push("Por momentos perdí tus manos. Buscá más luz y mantenelas dentro del cuadro.");
@@ -554,8 +579,8 @@ export function compareLive(ref, attempt, { scale = 0.55 } = {}) {
   const A = sequenceFeatures(ref);
   const B = sequenceFeatures(attempt);
   const parts = dtwSub(A, B);
-  const tr = travel(A, "R");
-  const ta = travel(B.slice(parts.from, parts.to + 1), "R");
+  const tr = travel(A);
+  const ta = travel(B.slice(parts.from, parts.to + 1));
   parts.move = Math.abs(ta - tr) / Math.max(0.5, tr, ta);
   parts.total = parts.d + W_MOVE * parts.move;
   const score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-parts.total / scale))));
