@@ -32,7 +32,14 @@ Web app para aprender LESCO jugando y con amigos. La idea no es traducir: es que
 
 Las 60 señas de `content.js` vienen del **Diccionario de LESCO del CENAREC** (Centro Nacional de Recursos para la Educación Inclusiva, Ministerio de Educación Pública), elaborado a partir del Corpus LESCO con personas sordas usuarias de LESCO: https://lesco.cenarec.go.cr/DiccLESCO.php
 
-La app **enlaza** cada video, no lo copia. El material del diccionario se publica con licencia Creative Commons BY-NC-SA (no comercial). Si algún día querés incluir los videos dentro de la app o cobrar por ella, primero hay que pedir permiso al CENAREC.
+### Derechos de autor (estado al 3 de noviembre de 2026)
+
+- **Las señas en sí** (la lengua LESCO) no tienen dueño: cualquiera puede enseñarlas.
+- **Los videos** son del CENAREC y de la persona sorda que aparece en ellos. La app no los copia: los reproduce desde el servidor del CENAREC, con crédito y enlace.
+- **`signs/`** guarda puntos de manos y hombros extraídos de esos videos (no imágenes). Es material derivado de los videos.
+- **Licencia:** el sitio del CENAREC no publica ninguna licencia ni condiciones de uso. Solo el catálogo de recursos de lenguas de señas de la Universidad de Hamburgo lo registra como Creative Commons BY-NC-SA. Hasta tener confirmación por escrito del CENAREC, no hay que suponer que esa licencia aplica.
+- **Pendiente:** pedir permiso por escrito al CENAREC (formulario en https://lesco.cenarec.go.cr/index.php/contactenos o al 2528-1900). Mientras tanto la app es gratuita, sin anuncios y con fines educativos. No cobrar ni publicar en tiendas de apps sin ese permiso.
+- **Alternativa sin depender del CENAREC:** grabar videos de referencia propios con una persona sorda usuaria de LESCO, con su consentimiento por escrito.
 
 Para agregar señas: buscá la palabra en el diccionario, copiá el número `idw=` de la dirección y agregá una línea en `content.js`.
 

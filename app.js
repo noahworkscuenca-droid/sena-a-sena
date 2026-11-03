@@ -456,7 +456,7 @@ const VIEWS = {
   <label class="switch"><input type="checkbox" id="voiceToggle" ${prefs.voice ? "checked" : ""} ${voiceSupported ? "" : "disabled"}><span>Decir las señas en voz alta</span></label>
   ${local && profiles.length > 1 ? `<h2>Perfiles en este dispositivo</h2><ul class="profiles">${profiles.map((p) => `<li><span>${esc(p.name)}</span>${p.id === me.id ? '<span class="muted">En uso</span>' : `<button class="small" data-action="switch-profile" data-id="${esc(p.id)}">Usar</button>`}</li>`).join("")}</ul>` : ""}
   <h2>De dónde vienen las señas</h2>
-  <p>Todas las señas vienen del <a href="${SOURCE.home}" target="_blank" rel="noopener">${esc(SOURCE.name)}</a>, elaborado con personas sordas usuarias de LESCO a partir del Corpus LESCO.</p>
+  <p>Todas las señas vienen del <a href="${SOURCE.home}" target="_blank" rel="noopener">${esc(SOURCE.name)}</a>, elaborado con personas sordas usuarias de LESCO a partir del Corpus LESCO. Los videos se reproducen desde el sitio del CENAREC y le pertenecen. Esta app es gratuita, sin fines de lucro y no está afiliada al CENAREC.</p>
   <h2>Privacidad</h2>
   <p>El video de tu cámara nunca sale de tu dispositivo. Solo se guardan los puntos de las manos y los hombros, que se ven como un esqueleto animado.</p>
 </section>`;
@@ -700,9 +700,10 @@ function renderLiveStep(step, p, ref) {
     <div class="l-word"><h1 class="big-phrase">${esc(p.text)}</h1>
     <button class="icon-btn big" data-action="speak" data-text="${esc(p.text)}" aria-label="Escuchar">${ICON.speaker}</button></div>
     <details class="hint"><summary>${step.review ? "Ver una pista" : "Ver la seña otra vez"}</summary>${viewerHTML(p, "hint")}</details>
-    <p class="live-help">Hacé la seña frente a la cámara, las veces que necesités. Se pone verde cuando está bien.</p>`;
+    <p class="live-help">Hacé la seña frente a la cámara, las veces que necesités. Se pone verde cuando se parece a la seña oficial.</p>`;
   $(".hint").addEventListener("toggle", (e) => e.target.open && mountViewer(p, "hint"), { once: true });
   $("#lFoot").innerHTML = `<div class="live-bar"><span class="live-meter"><i id="liveFill"></i></span><span id="liveScore" class="live-score"></span></div>
+    <div id="selfCheck" hidden></div>
     <button class="ghost wide-skip" data-action="skip-step">Saltar por ahora</button>`;
   $("#lStage").classList.add("live");
   setLiveState("idle");
@@ -721,6 +722,8 @@ function startLive() {
   });
   tracker.onFrame = (f) => L?.matcher?.push(f);
   L.lastHintAt = 0;
+  L.tryingMs = 0;
+  L.lastSeq = null;
   L.liveTimer = setInterval(liveTick, 250);
 }
 
@@ -757,10 +760,22 @@ function setLiveState(st, r = {}) {
   }
 }
 
+// La corrección automática es aproximada. Si después de un rato intentándolo no se
+// pone verde, la persona puede compararse con el video y decidir ella misma.
+const SELF_CHECK_AFTER_MS = 12000;
 function liveTick() {
   if (!L?.matcher) return;
   const r = L.matcher.evaluate();
   setLiveState(r.state, r);
+  if (r.seq) L.lastSeq = r.seq;
+  if (r.state === "wrong" || r.state === "warming") L.tryingMs += 250;
+  const box = $("#selfCheck");
+  if (box && box.hidden && L.tryingMs >= SELF_CHECK_AFTER_MS) {
+    const greet = L.mode === "greet";
+    box.innerHTML = `<p class="muted">¿No se pone verde? Compará con el video: si te sale igual, seguí.</p>
+      <button class="ghost wide" data-action="${greet ? "send-live-anyway" : "mark-done"}">${greet ? "Enviar igual" : "Me salió igual que en el video"}</button>`;
+    box.hidden = false;
+  }
   if (r.state === "right") liveSuccess(r);
 }
 
@@ -1101,6 +1116,13 @@ document.addEventListener("click", async (e) => {
         break;
       case "send-to":
         await sendLastTo(L.to, L.toName);
+        break;
+      case "send-live-anyway":
+        if (L?.lastSeq) {
+          L.last = L.lastSeq;
+          stopLive();
+          await sendLastTo(L.to, L.toName);
+        } else toast("Hacé la seña frente a la cámara para poder mandarla.");
         break;
       case "greet-friend":
         pickPhraseFor(d.to);

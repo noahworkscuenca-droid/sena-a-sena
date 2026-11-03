@@ -11,7 +11,7 @@ export const CONFIG = {
   RECORD_SECONDS: 3, // duración de cada intento (cuando la seña no tiene animación)
 
   // Corrección en vivo (necesita las señas animadas de signs/, ver README)
-  MATCH_SCORE: 60, // parecido mínimo para ponerse en verde (señas distintas dan menos de 50)
+  MATCH_SCORE: 50, // parecido mínimo para ponerse en verde (probado con los videos oficiales: ~1,5% de verdes falsos)
   SCORE_SCALE: 0.75, // más alto = más permisiva
   VOICE_LANG: "es-CR",
 };

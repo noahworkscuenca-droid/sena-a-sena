@@ -416,15 +416,19 @@ function travel(F, slot) {
 const handsRatio = (F) => F.filter((f) => f.R || f.L).length / Math.max(1, F.length);
 // Rasgos de la seña oficial: sin la mano en reposo, salvo que la seña se haga abajo
 // (en ese caso el filtro la borraría casi entera).
-function refFeatures(ref) {
+// Devuelve los rasgos de la seña oficial y del intento con el mismo criterio.
+function pairFeatures(ref, attempt) {
   const A = sequenceFeatures(ref);
-  return handsRatio(A) >= 0.4 ? A : sequenceFeatures(ref, { ignoreRest: false });
+  const ignoreRest = handsRatio(A) >= 0.4;
+  return {
+    A: ignoreRest ? A : sequenceFeatures(ref, { ignoreRest }),
+    B: sequenceFeatures(attempt, { ignoreRest }),
+  };
 }
 const twoHands = (F) => F.filter((f) => f.R && f.L).length / Math.max(1, F.length);
 
 export function compareSequences(ref, attempt, { scale = 0.55, pass = 70 } = {}) {
-  const A = refFeatures(ref);
-  const B = sequenceFeatures(attempt);
+  const { A, B } = pairFeatures(ref, attempt);
   const parts = dtw(A, B);
   const noHands = handsRatio(B) < 0.5;
   // DTW alinea bien la forma y el lugar, pero puede "perdonar" una seña quieta
@@ -585,8 +589,7 @@ function dtwSub(A, B) {
 }
 
 export function compareLive(ref, attempt, { scale = 0.55 } = {}) {
-  const A = refFeatures(ref);
-  const B = sequenceFeatures(attempt);
+  const { A, B } = pairFeatures(ref, attempt);
   const parts = dtwSub(A, B);
   const tr = travel(A);
   const seg = B.slice(parts.from, parts.to + 1);

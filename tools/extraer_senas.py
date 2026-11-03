@@ -11,8 +11,8 @@ Cómo usarlo (en tu computadora, con Python 3.10 o más nuevo):
 Crea signs/<id>.json por cada seña y signs/index.json con la lista.
 Volvé a publicar la carpeta y la app usará las animaciones.
 
-El material del diccionario tiene licencia CC BY-NC-SA: la app ya da el
-crédito al CENAREC y no debe usarse con fines comerciales sin su permiso.
+Los videos son del CENAREC. Su sitio no publica una licencia; ver la sección
+"Derechos de autor" del README antes de usar este material fuera de la app.
 """
 
 import json
