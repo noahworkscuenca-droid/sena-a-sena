@@ -303,15 +303,16 @@ function activeHand(a, feat) {
   return a && feat && a[1] < REST_IMG_Y && feat.loc[1] < REST_LOC_Y ? feat : null;
 }
 
-export function sequenceFeatures(seq) {
+export function sequenceFeatures(seq, { ignoreRest = true } = {}) {
+  const pick = ignoreRest ? activeHand : (a, feat) => feat;
   const bodies = seq.frames.map((f) => bodyRef(f.b, seq.aspect));
   let last = bodies.find(Boolean) || null;
   return seq.frames.map((f, i) => {
     if (bodies[i]) last = bodies[i];
     const body = bodies[i] || last;
     return {
-      R: f.h.R ? activeHand(f.h.R, handFeat(f.h.R, seq.aspect, body)) : null,
-      L: f.h.L ? activeHand(f.h.L, handFeat(f.h.L, seq.aspect, body)) : null,
+      R: f.h.R ? pick(f.h.R, handFeat(f.h.R, seq.aspect, body)) : null,
+      L: f.h.L ? pick(f.h.L, handFeat(f.h.L, seq.aspect, body)) : null,
     };
   });
 }
@@ -412,34 +413,27 @@ function travel(F, slot) {
   return d;
 }
 
+const handsRatio = (F) => F.filter((f) => f.R || f.L).length / Math.max(1, F.length);
+// Rasgos de la seña oficial: sin la mano en reposo, salvo que la seña se haga abajo
+// (en ese caso el filtro la borraría casi entera).
+function refFeatures(ref) {
+  const A = sequenceFeatures(ref);
+  return handsRatio(A) >= 0.4 ? A : sequenceFeatures(ref, { ignoreRest: false });
+}
 const twoHands = (F) => F.filter((f) => f.R && f.L).length / Math.max(1, F.length);
 
-// Quita del inicio y del final los fotogramas sin manos activas (la mano subiendo
-// desde el reposo o bajando al terminar), para que solo cuente la seña en sí.
-export function trimIdle(seq) {
-  const F = sequenceFeatures(seq);
-  const on = (f) => f.R || f.L;
-  let i = 0;
-  let j = F.length - 1;
-  while (i < j && !on(F[i])) i++;
-  while (j > i && !on(F[j])) j--;
-  if (j - i + 1 < 6 || (i === 0 && j === F.length - 1)) return seq;
-  const n = seq.frames.length;
-  return { ...seq, dur: Math.round(((seq.dur || 2000) * (j - i + 1)) / n), frames: seq.frames.slice(i, j + 1) };
-}
-
 export function compareSequences(ref, attempt, { scale = 0.55, pass = 70 } = {}) {
-  ref = trimIdle(ref);
-  const A = sequenceFeatures(ref);
+  const A = refFeatures(ref);
   const B = sequenceFeatures(attempt);
   const parts = dtw(A, B);
+  const noHands = handsRatio(B) < 0.5;
   // DTW alinea bien la forma y el lugar, pero puede "perdonar" una seña quieta
   // cuando la referencia se mueve. Por eso se suma la diferencia de recorrido.
   const tr = travel(A);
   const ta = travel(B);
   parts.move = Math.abs(ta - tr) / Math.max(0.5, tr, ta);
   parts.total = parts.d + W_MOVE * parts.move;
-  const score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-parts.total / scale))));
+  const score = noHands ? 0 : Math.max(0, Math.min(100, Math.round(100 * Math.exp(-parts.total / scale))));
 
   let hint;
   const refTwo = twoHands(A) > 0.5;
@@ -591,14 +585,17 @@ function dtwSub(A, B) {
 }
 
 export function compareLive(ref, attempt, { scale = 0.55 } = {}) {
-  const A = sequenceFeatures(ref);
+  const A = refFeatures(ref);
   const B = sequenceFeatures(attempt);
   const parts = dtwSub(A, B);
   const tr = travel(A);
-  const ta = travel(B.slice(parts.from, parts.to + 1));
+  const seg = B.slice(parts.from, parts.to + 1);
+  const ta = travel(seg);
   parts.move = Math.abs(ta - tr) / Math.max(0.5, tr, ta);
   parts.total = parts.d + W_MOVE * parts.move;
-  const score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-parts.total / scale))));
+  let score = Math.max(0, Math.min(100, Math.round(100 * Math.exp(-parts.total / scale))));
+  // Comparar "nada" con "nada" daría parecido alto: si no hay manos haciendo la seña, no cuenta.
+  if (handsRatio(seg) < 0.5) score = 0;
   let hint;
   if (parts.pres > 0.35 && twoHands(A) > 0.5 && twoHands(B) <= 0.5) hint = "Esta seña se hace con las dos manos.";
   else if (parts.pres > 0.35 && twoHands(A) <= 0.5 && twoHands(B) > 0.5) hint = "Esta seña se hace con una sola mano.";
@@ -626,7 +623,6 @@ export function mirrorSequence(seq) {
 // Estados: "idle" (no ve manos), "warming" (empezando), "wrong" (así no), "right" (correcta).
 export class LiveMatcher {
   constructor(ref, { threshold = 70, scale = 0.55, aspect = 4 / 3 } = {}) {
-    ref = trimIdle(ref);
     this.refs = [ref, mirrorSequence(ref)];
     this.threshold = threshold;
     this.scale = scale;
