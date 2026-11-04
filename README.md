@@ -65,6 +65,10 @@ La app muestra cada seña de dos formas:
 
 Para agregar señas nuevas: agregá la línea en `content.js` y corré `python tools/extraer_senas.py`; solo procesa las que faltan y actualiza `signs/` y `videos.js`.
 
+## Publicar una versión nueva
+
+Antes de subir cambios, corré `python tools/version.py`. Le pone un número de versión a todos los archivos para que los teléfonos no sigan usando copias viejas. La versión se ve en Perfil y en la línea de datos de la práctica con cámara.
+
 ## Ponerla en línea (5 minutos, gratis)
 
 La cámara del teléfono exige **https**:

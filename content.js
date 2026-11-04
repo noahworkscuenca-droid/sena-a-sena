@@ -1,4 +1,4 @@
-import { VIDEOS } from "./videos.js";
+import { VIDEOS } from "./videos.js?v=2026.11.03-c";
 // Señas de la app. Cada una apunta a su video oficial en el
 // Diccionario de LESCO del CENAREC (Centro Nacional de Recursos para la
 // Educación Inclusiva, Ministerio de Educación Pública de Costa Rica),

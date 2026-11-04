@@ -1,8 +1,8 @@
-import { CONFIG } from "./config.js";
-import { PHRASES, SOURCE, TRACKS, DAILY_GOALS, phraseById, dailyPhrase, officialUrl, videoUrl, videoClip, buildPath } from "./content.js";
-import { createStore, todayKey, dayOffset, displayStreak, REACTIONS, XP } from "./store.js";
-import { Tracker, Player, LiveMatcher, prepareSequence, attemptQuality, compareSequences } from "./vision.js";
-import { speak, voiceSupported } from "./voice.js";
+import { CONFIG } from "./config.js?v=2026.11.03-c";
+import { PHRASES, SOURCE, TRACKS, DAILY_GOALS, phraseById, dailyPhrase, officialUrl, videoUrl, videoClip, buildPath } from "./content.js?v=2026.11.03-c";
+import { createStore, todayKey, dayOffset, displayStreak, REACTIONS, XP } from "./store.js?v=2026.11.03-c";
+import { Tracker, Player, LiveMatcher, prepareSequence, attemptQuality, compareSequences } from "./vision.js?v=2026.11.03-c";
+import { speak, voiceSupported } from "./voice.js?v=2026.11.03-c";
 
 // ================================================================ utilidades
 const $ = (s, r = document) => r.querySelector(s);
@@ -205,7 +205,26 @@ async function toggleSkeleton(key, p, force) {
 }
 
 // ================================================================ arranque
+// Si hay una versión publicada más nueva que la que está corriendo (caché del
+// navegador o de la app instalada), recarga una vez para tomarla.
+async function checkUpdate() {
+  try {
+    const t = await (await fetch(`config.js?check=${Date.now()}`, { cache: "no-store" })).text();
+    const live = t.match(/APP_VERSION: "([^"]*)"/)?.[1];
+    if (live && CONFIG.APP_VERSION && live !== CONFIG.APP_VERSION) {
+      const key = "senaasena:reloadedFor";
+      if (sessionStorage.getItem(key) !== live) {
+        sessionStorage.setItem(key, live);
+        location.reload();
+      }
+    }
+  } catch {
+    /* sin conexión: se sigue con la versión actual */
+  }
+}
+
 async function boot() {
+  checkUpdate();
   document.title = CONFIG.APP_NAME;
   $("#brand").textContent = CONFIG.APP_NAME;
   loadAnimIndex();
@@ -465,6 +484,7 @@ const VIEWS = {
   ${local && profiles.length > 1 ? `<h2>Perfiles en este dispositivo</h2><ul class="profiles">${profiles.map((p) => `<li><span>${esc(p.name)}</span>${p.id === me.id ? '<span class="muted">En uso</span>' : `<button class="small" data-action="switch-profile" data-id="${esc(p.id)}">Usar</button>`}</li>`).join("")}</ul>` : ""}
   <h2>De dónde vienen las señas</h2>
   <p>Todas las señas vienen del <a href="${SOURCE.home}" target="_blank" rel="noopener">${esc(SOURCE.name)}</a>, elaborado con personas sordas usuarias de LESCO a partir del Corpus LESCO. Los videos se reproducen desde el sitio del CENAREC y le pertenecen. Esta app es gratuita, sin fines de lucro y no está afiliada al CENAREC.</p>
+  <p class="muted">Versión ${esc(CONFIG.APP_VERSION || "sin número")}</p>
   <h2>Privacidad</h2>
   <p>El video de tu cámara nunca sale de tu dispositivo. Solo se guardan los puntos de las manos y los hombros, que se ven como un esqueleto animado.</p>
 </section>`;
@@ -711,6 +731,7 @@ function renderLiveStep(step, p, ref) {
     <p class="live-help">Hacé la seña frente a la cámara, las veces que necesités. Se pone verde cuando se parece a la seña oficial.</p>`;
   $(".hint").addEventListener("toggle", (e) => e.target.open && mountViewer(p, "hint"), { once: true });
   $("#lFoot").innerHTML = `<div class="live-bar"><span class="live-meter"><i id="liveFill"></i></span><span id="liveScore" class="live-score"></span></div>
+    <p class="diag-line" id="diagLine" aria-live="off"></p>
     <div id="selfCheck" hidden></div>
     <div class="row wrap"><button class="ghost wide-skip" data-action="skip-step">Saltar por ahora</button>
     <button class="link-btn" data-action="diag">Guardar diagnóstico</button></div>`;
@@ -793,6 +814,13 @@ function liveTick() {
   setLiveState(r.state, r);
   if (r.seq) L.lastSeq = r.seq;
   if (r.score != null) L.best = Math.max(L.best || 0, r.score);
+  if (r.rank) L.bestRank = Math.min(L.bestRank || 99, r.rank.rank);
+  const dl = $("#diagLine");
+  if (dl) {
+    const fr = L.diag?.frames.slice(-90) || [];
+    const pct = (fn) => (fr.length ? Math.round((100 * fr.filter(fn).length) / fr.length) : 0);
+    dl.textContent = `v${CONFIG.APP_VERSION || "?"} · manos ${pct((f) => f.h.R || f.h.L)}% · hombros ${pct((f) => f.b)}% · mejor ${L.best || 0}% · puesto ${L.bestRank || "-"} · comparando con ${L.matcher?.others.length || 0}`;
+  }
   L.diag?.ticks.push([Math.round(performance.now()), r.state, r.score ?? null, r.rank ? [r.rank.rank, r.rank.target, r.rank.runnerUp] : null]);
   const sc = $("#liveScore");
   if (sc && r.score != null) sc.textContent = `Parecido ${r.score}% · tu mejor ${L.best}%`;

@@ -496,3 +496,5 @@ a.ghost { text-decoration: none; color: inherit; }
 .wide-skip { width: 100%; }
 .ok-text { color: var(--leaf); font-size: 1.3rem; font-family: var(--display); }
 .ok-btn { background: var(--leaf); }
+
+.diag-line { margin: 6px 0 0; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }

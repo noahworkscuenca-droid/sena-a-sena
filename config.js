@@ -3,6 +3,7 @@
 // todo se guarda en este dispositivo y los amigos son perfiles del mismo navegador.
 export const CONFIG = {
   APP_NAME: "Seña a Seña", // nombre provisional, cambialo cuando tengas la marca
+  APP_VERSION: "2026.11.03-c", // la pone tools/version.py al publicar
 
   // Servidor para la parte social (ver README > Conectar teléfonos distintos)
   SUPABASE_URL: "",
