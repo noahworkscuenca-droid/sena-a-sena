@@ -459,7 +459,7 @@ export function compareSequences(ref, attempt, { scale = 0.55, pass = 70 } = {})
   const attTwo = twoHands(B) > 0.5;
   if (parts.pres > 0.35 && refTwo && !attTwo) {
     hint = "Esta seña se hace con las dos manos.";
-  } else if (parts.pres > 0.35 && !refTwo && attTwo) {
+  } else if (parts.pres > 0.6 && !refTwo && attTwo) {
     hint = "Esta seña se hace con una sola mano.";
   } else if (parts.pres > 0.35) {
     hint = "Asegurate de que tus manos se vean completas durante toda la seña.";
@@ -637,7 +637,7 @@ export function compareLive(ref, attempt, { scale = 0.55 } = {}) {
   const tr = rc.tr;
   let hint;
   if (parts.pres > 0.35 && twoHands(A) > 0.5 && twoHands(B) <= 0.5) hint = "Esta seña se hace con las dos manos.";
-  else if (parts.pres > 0.35 && twoHands(A) <= 0.5 && twoHands(B) > 0.5) hint = "Esta seña se hace con una sola mano.";
+  else if (parts.pres > 0.6 && twoHands(A) <= 0.5 && twoHands(B) > 0.5) hint = "Esta seña se hace con una sola mano.";
   else if (tr > 0.4 && ta < tr * 0.5) hint = "Hacé el movimiento más amplio.";
   else if (tr < 0.3 && ta > 0.8) hint = "Mantené la mano más quieta.";
   else if (parts.shape / 0.35 >= parts.loc / 0.5) hint = "Fijate en la forma de la mano.";
@@ -689,7 +689,7 @@ export function mirrorSequence(seq) {
 // Mira continuamente los últimos segundos de cámara y los compara con la seña oficial.
 // Estados: "idle" (no ve manos), "warming" (empezando), "wrong" (así no), "right" (correcta).
 export class LiveMatcher {
-  constructor(ref, { threshold = 70, scale = 0.55, aspect = 4 / 3, need = 1, floor = 25, margin = 3 } = {}) {
+  constructor(ref, { threshold = 70, scale = 0.55, aspect = 4 / 3, need = 1, floor = 25, margin = 1 } = {}) {
     this.need = need;
     this.floor = floor;
     this.margin = margin;
@@ -746,10 +746,12 @@ export class LiveMatcher {
       this.lastRankAt = last.t;
       rank = rankAgainst(this.refsSmall, this.others, seq, { scale: this.scale });
       const lead = rank.target - rank.runnerUp;
+      rank.lead = lead;
       const wins = rank.rank === 1 && lead >= this.margin && rank.target >= this.floor;
-      // Ventaja clara sobre la segunda seña: alcanza con una vez. Ventaja chica: dos veces seguidas.
-      this.rankHits = wins ? this.rankHits + (lead >= 2 * this.margin ? 2 : 1) : 0;
-    } else if (best.score < this.floor) this.rankHits = 0;
+      // Ventaja clara sobre la segunda seña: alcanza con una vez. Ventaja chica: dos veces
+      // en los últimos intentos (un intento fallido en medio no borra lo ganado).
+      this.rankHits = wins ? this.rankHits + (lead >= 4 ? 2 : 1) : Math.max(0, this.rankHits - 1);
+    }
     const right = this.hits >= this.need || this.rankHits >= 2;
     return { state: right ? "right" : "wrong", score: best.score, hint: best.hint, seq, rank };
   }

@@ -1,8 +1,8 @@
-import { CONFIG } from "./config.js?v=2026.11.03-c";
-import { PHRASES, SOURCE, TRACKS, DAILY_GOALS, phraseById, dailyPhrase, officialUrl, videoUrl, videoClip, buildPath } from "./content.js?v=2026.11.03-c";
-import { createStore, todayKey, dayOffset, displayStreak, REACTIONS, XP } from "./store.js?v=2026.11.03-c";
-import { Tracker, Player, LiveMatcher, prepareSequence, attemptQuality, compareSequences } from "./vision.js?v=2026.11.03-c";
-import { speak, voiceSupported } from "./voice.js?v=2026.11.03-c";
+import { CONFIG } from "./config.js?v=2026.11.03-d";
+import { PHRASES, SOURCE, TRACKS, DAILY_GOALS, phraseById, dailyPhrase, officialUrl, videoUrl, videoClip, buildPath } from "./content.js?v=2026.11.03-d";
+import { createStore, todayKey, dayOffset, displayStreak, REACTIONS, XP } from "./store.js?v=2026.11.03-d";
+import { Tracker, Player, LiveMatcher, prepareSequence, attemptQuality, compareSequences } from "./vision.js?v=2026.11.03-d";
+import { speak, voiceSupported } from "./voice.js?v=2026.11.03-d";
 
 // ================================================================ utilidades
 const $ = (s, r = document) => r.querySelector(s);
@@ -728,7 +728,7 @@ function renderLiveStep(step, p, ref) {
     <div class="l-word"><h1 class="big-phrase">${esc(p.text)}</h1>
     <button class="icon-btn big" data-action="speak" data-text="${esc(p.text)}" aria-label="Escuchar">${ICON.speaker}</button></div>
     <details class="hint"><summary>${step.review ? "Ver una pista" : "Ver la seña otra vez"}</summary>${viewerHTML(p, "hint")}</details>
-    <p class="live-help">Hacé la seña frente a la cámara, las veces que necesités. Se pone verde cuando se parece a la seña oficial.</p>`;
+    <p class="live-help">Hacé la seña frente a la cámara y bajá las manos. Se pone verde cuando la reconoce.</p>`;
   $(".hint").addEventListener("toggle", (e) => e.target.open && mountViewer(p, "hint"), { once: true });
   $("#lFoot").innerHTML = `<div class="live-bar"><span class="live-meter"><i id="liveFill"></i></span><span id="liveScore" class="live-score"></span></div>
     <p class="diag-line" id="diagLine" aria-live="off"></p>
@@ -815,11 +815,12 @@ function liveTick() {
   if (r.seq) L.lastSeq = r.seq;
   if (r.score != null) L.best = Math.max(L.best || 0, r.score);
   if (r.rank) L.bestRank = Math.min(L.bestRank || 99, r.rank.rank);
+  if (r.rank?.rank === 1) L.bestLead = Math.max(L.bestLead ?? -99, r.rank.lead);
   const dl = $("#diagLine");
   if (dl) {
     const fr = L.diag?.frames.slice(-90) || [];
     const pct = (fn) => (fr.length ? Math.round((100 * fr.filter(fn).length) / fr.length) : 0);
-    dl.textContent = `v${CONFIG.APP_VERSION || "?"} · manos ${pct((f) => f.h.R || f.h.L)}% · hombros ${pct((f) => f.b)}% · mejor ${L.best || 0}% · puesto ${L.bestRank || "-"} · comparando con ${L.matcher?.others.length || 0}`;
+    dl.textContent = `v${CONFIG.APP_VERSION || "?"} · manos ${pct((f) => f.h.R || f.h.L)}% · hombros ${pct((f) => f.b)}% · mejor ${L.best || 0}% · puesto ${L.bestRank || "-"}${L.bestLead != null ? ` (ventaja ${L.bestLead})` : ""} · comparando con ${L.matcher?.others.length || 0}`;
   }
   L.diag?.ticks.push([Math.round(performance.now()), r.state, r.score ?? null, r.rank ? [r.rank.rank, r.rank.target, r.rank.runnerUp] : null]);
   const sc = $("#liveScore");
@@ -880,10 +881,22 @@ async function liveSuccess(r) {
   el.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
+// La caja de la cámara toma la forma real de la imagen (vertical en el teléfono),
+// así no se recortan las manos.
+function fitStage() {
+  const v = tracker?.video;
+  const st = $("#lStage");
+  if (!v?.videoWidth || !st) return;
+  const ar = v.videoWidth / v.videoHeight;
+  st.style.aspectRatio = `${v.videoWidth} / ${v.videoHeight}`;
+  st.style.width = `min(100%, calc(52vh * ${ar.toFixed(3)}))`;
+}
+
 async function ensureCamera() {
   const status = () => $("#camStatus");
   if (tracker?.running) {
     $("#recBtn") && ($("#recBtn").disabled = false);
+    fitStage();
     return;
   }
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
@@ -916,6 +929,7 @@ async function ensureCamera() {
   try {
     status().textContent = "Pidiendo acceso a la cámara…";
     await tracker.start($("#cam"), $("#camCanvas"));
+    fitStage();
     if (!L) return tracker.stop();
     const b = $("#recBtn");
     if (b) b.disabled = false;
